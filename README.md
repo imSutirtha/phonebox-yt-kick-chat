@@ -1,126 +1,237 @@
-# PhoneBox YouTube + Kick Live Chat Addon
+<div align="center">
 
-A lightweight community addon for [PhoneBox](https://github.com/ersinkoc/phonebox) that merges **YouTube Live Chat**, **Kick Live Chat**, and optional **Streamlabs alerts** into one glassmorphic PhoneBox custom widget — with inline emojis/emotes, dynamic pinned Super Chats/subs, reconnect grace handling, and an end-of-stream recap screen.
+<img src="assets/stream_chat_logo.svg" alt="PhoneBox YouTube + Kick Live Chat Logo" width="108" />
 
-Uses PhoneBox's existing local push API (`/api/push/ytchat`, `/api/push/kickchat`) and `window.phonebox.on('push', ...)` — no changes or recompilation required.
+# PhoneBox · YouTube + Kick Live Chat
+
+**A sleek, local-first multi-stream chat widget & Python bridge for [PhoneBox](https://github.com/ersinkoc/phonebox).**
+
+Merge **YouTube Live Chat**, **Kick Live Chat**, and optional **Streamlabs alerts** into one glassmorphic panel — complete with inline emojis & emotes, dynamic pinned Super Chats, reconnect grace handling, and a tabbed end-of-stream recap.
+
+<p>
+  <a href="https://github.com/imSutirtha/phonebox-yt-kick-chat/releases"><img src="https://img.shields.io/badge/version-1.0.0-38bdf8?style=flat-square" alt="Version 1.0.0" /></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+" />
+  <img src="https://img.shields.io/badge/YouTube-FF0000?style=flat-square&logo=youtube&logoColor=white" alt="YouTube" />
+  <img src="https://img.shields.io/badge/Kick-53FC18?style=flat-square&logo=kick&logoColor=black" alt="Kick" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-a78bfa?style=flat-square" alt="MIT License" /></a>
+</p>
+
+<p>
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+</div>
+
+---
+
+## Screenshots
 
 <p align="center">
-  <img src="assets/stream_chat_logo.svg" alt="YouTube and Kick Live Chat Logo" width="96" />
+  <img src="assets/live-chat-1.png" alt="PhoneBox dashboard featuring the YouTube + Kick Live Chat widget, purple mention highlight, Kick emotes, scroll pause pill, and custom shortcut button" width="92%" />
+  <br/>
+  <sub><em>Live merged feed on a PhoneBox tablet panel — featuring custom shortcut logo, purple <code>@mention</code> highlight, inline Kick emotes, and touch-friendly scroll pause (<code>↓ 29 new</code>).</em></sub>
 </p>
+
+<p align="center">
+  <img src="assets/live-chat-2.png" alt="Merged YouTube and Kick live chat feed highlighting a viewer question in sky blue" width="92%" />
+  <br/>
+  <sub><em>Real-time YouTube & Kick messages together with sky-blue question highlighting, clean handle formatting, and live <code>msgs · /m</code> header stats.</em></sub>
+</p>
+
+### End-of-Stream Recap
+
+When your stream ends, the widget transitions smoothly into an interactive recap screen with **`ALL` / `YT` / `KICK`** tabs, channel names, stream date, activity sparklines, and a **Top 10** leaderboard.
+
+<table>
+  <tr>
+    <th align="center">Combined (<code>ALL</code>)</th>
+    <th align="center">YouTube (<code>YT</code>)</th>
+    <th align="center">Kick (<code>KICK</code>)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/recap-all.png" alt="Combined YouTube and Kick stream recap" width="260" /></td>
+    <td align="center"><img src="assets/recap-yt.png" alt="YouTube stream recap" width="260" /></td>
+    <td align="center"><img src="assets/recap-kick.png" alt="Kick stream recap" width="260" /></td>
+  </tr>
+</table>
+
+---
 
 ## Features
 
-- **Unified live feed** — YouTube (`YT`) and Kick (`KICK`) messages merged in real time with platform badges and dual status dots.
-- **Crisp emojis & emotes** — Renders YouTube standard/custom emojis, Super Stickers, and Kick `[emote:id:name]` images inline.
-- **Live activity header** — Shows connection state (`CONNECTING`, `LIVE CHAT`, `RECONNECTING`, `STREAM ENDED`), total messages, and rolling `msgs/min` (kept fresh with silent 15s heartbeats).
-- **Dynamic pinned banner** — Pins new Members/Subs/Hosts/Alerts (`30s`) and Super Chats/Gifts (`20s` base + `10s` per increasing amount tier) with a live countdown bar, tap-to-dismiss, and `+N` queue counter.
-- **Streamer-friendly highlights**:
-  - Amber left border: Super Chat / Super Sticker / Gift
-  - Emerald green left border: New Member / Sub
-  - Teal left border: Streamlabs Alert / Kick Host
-  - Purple left border: `@mention` of the channel owner
-  - Sky-blue left border: Viewer question (`?`, ignores URL query params)
-  - Violet `BOT` pill for known bots (message text stays full brightness)
-- **Touch-friendly scroll pause** — Auto-scrolls only near the bottom; scrolling up shows a tappable `↓ N new` button.
-- **Accidental-tap protection** — If neither channel is live on startup, exits cleanly without clearing your previous recap or logging an empty session.
-- **Mid-stream reconnect grace window** — Holds the session in `RECONNECTING` for up to 3 minutes (`STREAM_END_GRACE_SEC = 180`) on drops or OBS restarts, and even detects when YouTube resumes under a new video ID.
-- **End-of-stream recap** — `ALL` / `YT` / `KICK` tabs, channel names + stream date, dual-line activity sparkline, revenue/event pills, and **Top 10** chatters. Also saves JSONL session logs to `./logs`.
-
-> **Note:** This addon uses **unofficial** YouTube (`pytchat`) and Kick (`web.kick.com` Centrifugo) endpoints. Platform changes may require updates in the future.
+| Capability | What It Does |
+| :--- | :--- |
+| **Unified Live Feed** | Merges YouTube (`YT`) and Kick (`KICK`) messages into one feed with crisp platform badges and dual status dots. |
+| **Zero Core Changes** | Uses PhoneBox's official local push API (`/api/push/ytchat`, `/api/push/kickchat`) and `window.phonebox.on('push')` — no recompiling required. |
+| **Native Emojis & Emotes** | Renders YouTube standard & custom channel emojis, Super Stickers, and Kick `[emote:id:name]` images inline. |
+| **Dynamic Pinned Banner** | Pins new Members/Subs/Hosts (`30s`) and Super Chats/Gifts (`20s` base + `10s` per tier) with a live countdown bar, tap-to-dismiss, and `+N` queue counter. |
+| **Streamer-First Highlights** | Color-coded left borders for **Super/Gift** (amber), **New Member/Sub** (green), **Alert/Host** (teal), **`@mention`** (purple), and **Questions** (sky blue). Known bots get a violet `BOT` pill without dimming message text. |
+| **Live Activity Header** | Tracks `CONNECTING`, `LIVE CHAT`, `RECONNECTING`, and `STREAM ENDED` states with rolling `msgs/min` kept fresh by silent 15s heartbeats. |
+| **Touch Scroll Pause** | Auto-scrolls only near the bottom; scrolling up pauses smoothly and reveals a tappable `↓ N new` pill. |
+| **Offline-Tap Protection** | If neither channel is live when launched, exits cleanly without clearing your previous recap or logging an empty session. |
+| **Reconnect Grace Window** | Holds dropped streams in `RECONNECTING` for up to `180s` (configurable) and resumes seamlessly — even if YouTube OBS restarts into a new video ID. |
+| **Session Recap & Logs** | Tabbed `ALL` / `YT` / `KICK` summary with dual-line sparkline, currency-grouped revenue totals, Top 10 chatters, and JSONL history logs in `./logs`. |
 
 ---
 
-## Requirements
+## Quick Start
 
-- [PhoneBox](https://github.com/ersinkoc/phonebox) desktop agent running locally (default `http://127.0.0.1:8765`)
-- Python 3.10+
+### Prerequisites
+- **[PhoneBox](https://github.com/ersinkoc/phonebox)** desktop agent running locally (default `http://127.0.0.1:8765`)
+- **Python 3.10+**
 
-Install Python dependencies:
+### 1. Clone & Install
 
-```bash
+```powershell
+git clone https://github.com/imSutirtha/phonebox-yt-kick-chat.git
+cd phonebox-yt-kick-chat
 pip install -r requirements.txt
 ```
 
-Optional (only if you use Streamlabs alerts):
+> Optional — only needed if you set `STREAMLABS_SOCKET_TOKEN`:
+> ```powershell
+> pip install "python-socketio[client]"
+> ```
 
-```bash
-pip install "python-socketio[client]"
-```
+### 2. Add the Widget to PhoneBox
 
----
-
-## Setup (Step by Step)
-
-### 1. Add the Custom Widget in PhoneBox
 1. Open the PhoneBox layout editor.
-2. Add a **Custom HTML** widget where you want the live chat panel.
-3. Paste the entire contents of [`stream_chat_widget.html`](stream_chat_widget.html) into the widget.
+2. Add a **Custom HTML** widget where you want the chat panel.
+3. Paste the full contents of [`stream_chat_widget.html`](stream_chat_widget.html) and save.
 
-### 2. Run the Python Bridge
-You can configure your channels using **CLI flags**, **environment variables** (see [`config.example.env`](config.example.env)), or by editing Section 1 of [`stream_chat_bridge.py`](stream_chat_bridge.py).
+### 3. Start the Bridge
 
-**Quick run with CLI flags:**
-```bash
+Pass your channels via CLI flags (or configure defaults in Section 1 of [`stream_chat_bridge.py`](stream_chat_bridge.py) / env vars from [`config.example.env`](config.example.env)):
+
+```powershell
+# Both YouTube + Kick
 python stream_chat_bridge.py --yt @YourYouTubeHandle --kick https://kick.com/yourkickchannel
-```
 
-**Kick popout URL also works:**
-```bash
+# Kick popout chat URL also works
 python stream_chat_bridge.py --yt @YourYouTubeHandle --kick https://kick.com/popout/yourkickchannel/chat
-```
 
-**Single platform:**
-```bash
+# Single platform
 python stream_chat_bridge.py --yt @YourYouTubeHandle --no-kick
 python stream_chat_bridge.py --kick yourkickchannel --no-yt
 ```
 
-### 3. (Optional) Add a One-Tap PhoneBox Shortcut Button
-1. In PhoneBox, add a **Command / Shortcut** button pointing to:
+### 4. *(Optional)* Create a One-Tap Shortcut Button
+
+1. Add a **Command / Shortcut** button in PhoneBox pointing to:
    ```text
    python C:\path\to\phonebox-yt-kick-chat\stream_chat_bridge.py --yt @YourHandle --kick yourchannel
    ```
-2. Upload [`assets/stream_chat_logo.svg`](assets/stream_chat_logo.svg) (or [`assets/stream_chat_logo.png`](assets/stream_chat_logo.png)) as the button icon.
+2. Set the button icon to [`assets/stream_chat_logo.svg`](assets/stream_chat_logo.svg) *(vector, 2.5 KB)* or [`assets/stream_chat_logo.png`](assets/stream_chat_logo.png) *(256×256 transparent PNG, 21 KB)*.
 
 ---
 
-## Configuration Reference
+## Configuration
 
-All defaults live at the top of [`stream_chat_bridge.py`](stream_chat_bridge.py):
+All defaults live in the **Configuration** block at the top of [`stream_chat_bridge.py`](stream_chat_bridge.py) and can also be overridden via environment variables:
 
-| Env Var / Setting | Default | Description |
-| --- | --- | --- |
-| `YT_CHANNEL` | `""` | YouTube `@handle`, channel URL, or `UC...` ID |
-| `YT_VIDEO_ID` | `""` | Optional fixed video ID (blank = auto-detect `/live`) |
-| `KICK_CHANNEL` | `""` | Kick channel URL, `/popout/<slug>/chat`, or slug |
-| `KICK_CHANNEL_ID` / `KICK_CHATROOM_ID` | `0` | Optional numeric IDs to skip initial API lookup |
-| `KICK_REQUIRE_LIVE` | `True` | Skip Kick on startup when offline (protects recap) |
-| `STREAM_END_GRACE_SEC` | `180` | Wait window (s) before ending a dropped stream |
-| `TOP_CHATTERS_LIMIT` | `10` | Leaderboard entries in end-of-stream recap |
-| `STREAMLABS_SOCKET_TOKEN` | `""` | Optional Streamlabs Socket API token |
-| `OWNER_MENTIONS` | `""` | Extra comma-separated mention highlight aliases |
-| `PHONEBOX_URL` | `http://127.0.0.1:8765` | PhoneBox desktop agent base URL |
-| `CHAT_LOGS_DIR` | `./logs` | Folder for `stream_history.jsonl` / `kick_stream_history.jsonl` |
+| Environment Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `YT_CHANNEL` | `""` | YouTube `@handle`, channel URL, or `UC...` ID (auto-detects active `/live` broadcast) |
+| `YT_VIDEO_ID` | `""` | Optional fixed video ID (blank = automatic `/live` discovery) |
+| `KICK_CHANNEL` | `""` | Kick channel URL, `/popout/<slug>/chat` URL, slug, or numeric chatroom ID |
+| `KICK_CHANNEL_ID` | `0` | Optional Kick numeric channel ID (skips initial API lookup) |
+| `KICK_CHATROOM_ID` | `0` | Optional Kick numeric chatroom ID (skips initial API lookup) |
+| `STREAMLABS_SOCKET_TOKEN` | `""` | Optional Streamlabs Socket API token for live donation/follow/sub alerts |
+| `OWNER_MENTIONS` | `""` | Extra comma-separated `@mention` aliases (owner names are added automatically) |
+| `PHONEBOX_URL` | `http://127.0.0.1:8765` | Base URL of your local PhoneBox desktop agent |
+| `CHAT_LOGS_DIR` | `./logs` | Output folder for `stream_history.jsonl` and `kick_stream_history.jsonl` |
+
+In-file tuning constants:
+
+| Constant | Default | Purpose |
+| :--- | :--- | :--- |
+| `KICK_REQUIRE_LIVE` | `True` | Skip Kick on startup when offline (protects your previous recap) |
+| `STREAM_END_GRACE_SEC` | `180` | Wait window (seconds) before finalizing recap after a mid-stream drop |
+| `TOP_CHATTERS_LIMIT` | `10` | Number of entries shown in the recap leaderboard |
+| `MAX_MESSAGES` | `30` | Rolling snapshot size sent per push update |
+| `MAX_SEEN_IDS` | `1000` | Bounded FIFO dedupe history (duplicate message text is intentionally kept) |
+
+<details>
+<summary><strong>Dynamic Pinned Banner Durations</strong></summary>
+
+| Event | Duration |
+| :--- | :--- |
+| New YouTube Member / Kick Sub or Resub | `30s` |
+| Streamlabs Alert / Kick Host | `30s` |
+| Super Chat / Gift (base tier) | `20s` |
+| Each higher amount / gift tier | `+10s` |
+
+Default **INR (`₹`)** cutoffs: `<100` → 20s · `100–199` → 30s · `200–499` → 40s · `500–999` → 50s · `1000–1999` → 60s · `2000–4999` → 70s · `5000+` → 80s.  
+Default **USD/EUR/GBP/etc.** cutoffs: `<5` → 20s · `5–9.99` → 30s · `10–19.99` → 40s · `20–49.99` → 50s · `50–99.99` → 60s · `100–199.99` → 70s · `200+` → 80s.  
+Higher tiers (`tier >= 4`) automatically receive a stronger amber/orange glow.
+
+</details>
+
+<details>
+<summary><strong>Visual Customization (<code>stream_chat_widget.html</code>)</strong></summary>
+
+All visual tokens sit at the top of `stream_chat_widget.html`:
+- **Chat message font size:** `.msg { font-size: 15px; }`
+- **Author name font size:** `.author { font-size: 14px; }`
+- **Glass card opacity:** `.panel { background: linear-gradient(...); }`
+- **Visible scrollback cap:** `const MAX_DOM = 50;`
+- **Dedupe ring cap:** `const MAX_SEEN = 1000;`
+
+</details>
 
 ---
 
-## Visual Tweaks
+## How It Works
 
-Inside [`stream_chat_widget.html`](stream_chat_widget.html):
-- **Chat text size:** `.msg { font-size: 15px; }`
-- **Author text size:** `.author { font-size: 14px; }`
-- **Glass opacity:** `.panel { background: linear-gradient(...); }`
-- **Scrollback DOM cap:** `const MAX_DOM = 50;`
-- **Dedupe history cap:** `const MAX_SEEN = 1000;`
+Each platform runs in an isolated worker thread with its own lock, HTTP session, dedupe buffer, and log file — pushing to separate PhoneBox keys so neither platform ever overwrites the other.
+
+```mermaid
+flowchart LR
+    YT["YouTube Live Chat<br/>(pytchat)"] --> B["stream_chat_bridge.py"]
+    SL["Streamlabs Alerts<br/>(optional Socket.IO)"] --> B
+    K["Kick Live Chat<br/>(Centrifugo WS)"] --> B
+    B -->|"POST /api/push/ytchat"| PB["PhoneBox Agent<br/>127.0.0.1:8765"]
+    B -->|"POST /api/push/kickchat"| PB
+    B -->|"JSONL summaries"| L["./logs/"]
+    PB -->|"window.phonebox.on('push')"| W["stream_chat_widget.html"]
+```
 
 ---
 
 ## Troubleshooting
 
-- **Kick API `ConnectionResetError (10054)`:** Some ISPs/networks intermittently reset new TCP connections to `kick.com`. The script automatically retries up to 12 times and keeps HTTP keep-alive warm — an occasional retry log on `v2` before `v1` succeeds is harmless.
-- **Kick chatroom/channel IDs:** Setting `KICK_CHANNEL_ID` and `KICK_CHATROOM_ID` directly speeds up startup.
-- **Offline exit:** If neither channel is live when you launch the script, it exits immediately without overwriting your previous recap on PhoneBox.
+<details>
+<summary><strong>Kick API <code>ConnectionResetError (10054)</code></strong></summary>
+
+Some ISPs intermittently reset new TLS connections to `kick.com`. The bridge automatically retries up to 12 times with a shared `requests.Session` (HTTP keep-alive) — seeing a retry warning on `v2` before `v1` succeeds is normal. Setting `KICK_CHANNEL_ID` and `KICK_CHATROOM_ID` skips the lookup step for faster startup.
+
+</details>
+
+<details>
+<summary><strong>Script exits immediately when launched</strong></summary>
+
+By design, if neither YouTube nor Kick is currently live, the script exits cleanly without clearing your previous recap on PhoneBox or logging an empty session. Set `KICK_REQUIRE_LIVE = False` if you explicitly want to monitor Kick's offline chatroom.
+
+</details>
+
+<details>
+<summary><strong>Kick protocol note (Centrifugo)</strong></summary>
+
+Kick migrated live chat away from Pusher to **Centrifugo** (`wss://realtime.*.platform.kick.com/connection/websocket`) in October 2026. This bridge negotiates the Centrifugo endpoint and guest JWT automatically via `web.kick.com/api/v1/realtime/*` and refreshes the session token before its ~45-minute TTL expires.
+
+</details>
+
+---
+
+## Disclaimer
+
+This addon uses **unofficial, community-maintained** endpoints for YouTube ([`pytchat`](https://github.com/taizan-hokkx/pytchat)) and Kick (`web.kick.com` Centrifugo). Upstream platform changes may require future updates. This project is an independent community addon and is not affiliated with PhoneBox, YouTube, or Kick.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+Released under the [MIT License](LICENSE) · Copyright © 2026 **imSutirtha**.
