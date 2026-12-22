@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="YouTube and Kick Live Chat">
+  <defs>
+    <!-- YouTube-inspired vibrant red gradient -->
+    <linearGradient id="ytGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff4d4d"/>
+      <stop offset="100%" stop-color="#d9121e"/>
+    </linearGradient>
+
+    <!-- Kick-inspired electric green gradient -->
+    <linearGradient id="kickGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6eff36"/>
+      <stop offset="100%" stop-color="#22cf00"/>
+    </linearGradient>
+
+    <!-- Subtle glossy top sheen on both bubbles -->
+    <linearGradient id="gloss" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Front YouTube bubble (x: 22..148, y: 116..216 + bottom-left tail) -->
+    <path id="ytBubble"
+      d="M48,116 H122 A26,26 0 0 1 148,142 V190 A26,26 0 0 1 122,216 H64 L32,238 C26,242 20,237 22,230 L29,207 A26,26 0 0 1 22,190 V142 A26,26 0 0 1 48,116 Z"/>
+
+    <!-- Back Kick bubble (x: 108..234, y: 22..126 + bottom-right tail) -->
+    <path id="kickBubble"
+      d="M134,22 H208 A26,26 0 0 1 234,48 V100 A26,26 0 0 1 227,117 L234,140 C236,147 230,152 224,148 L192,126 H134 A26,26 0 0 1 108,100 V48 A26,26 0 0 1 134,22 Z"/>
+
+    <!-- True transparent gap between overlapping bubbles -->
+    <mask id="kickCutout">
+      <rect x="0" y="0" width="256" height="256" fill="#fff"/>
+      <use href="#ytBubble" fill="#000" stroke="#000" stroke-width="18" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+
+  <!-- Back Bubble: Kick (electric green + bold blocky K, completely clear of cutout) -->
+  <g mask="url(#kickCutout)">
+    <use href="#kickBubble" fill="url(#kickGrad)"/>
+    <use href="#kickBubble" fill="url(#gloss)"/>
+    <!-- Crisp Kick-style blocky K (clean open right notch, x: 145..197, y: 46..98) -->
+    <path fill="#0a1408" d="
+      M145,46 H163 V64 H172 V55 H181 V46 H197 V62 H188 V67 H179 V77 H188 V82 H197 V98 H181 V89 H172 V80 H163 V98 H145 Z"/>
+  </g>
+
+  <!-- Front Bubble: YouTube (red + rounded white play triangle) -->
+  <g>
+    <use href="#ytBubble" fill="url(#ytGrad)"/>
+    <use href="#ytBubble" fill="url(#gloss)"/>
+    <!-- Rounded play triangle centered inside YT bubble (x≈88, y=166) -->
+    <path fill="#ffffff" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"
+      d="M73,144 L110,166 L73,188 Z"/>
+  </g>
+</svg>

@@ -1,0 +1,1062 @@
+<!--
+  stream_chat_widget.html — Unified YouTube + Kick Live Chat Widget for Phonebox (v1.0)
+  =========================================================================================
+  Companion bridge script: stream_chat_bridge.py
+
+  Features:
+    - Merges YouTube (push.ytchat) and Kick (push.kickchat) into one live feed
+    - Glassmorphic dark card styled to match Phonebox tablet dashboard panels
+    - Inline YouTube emojis, custom channel emotes, Super Stickers, and Kick emotes
+    - Header shows pulsing connection state, per-platform status dots, and live msgs/min
+    - Dynamic pinned banner at top (countdown bar, tap to dismiss, +N queue counter)
+    - Highlights: amber (Super/Gift), green (New Member/Sub), teal (Alert/Host),
+      purple (Owner @mention), sky-blue left border only (Question — no '?' badge)
+    - Violet BOT pill for known bots (message text stays full brightness)
+    - Touch-friendly scroll pause with floating "↓ N new" pill
+    - Bounded dedupe ring (MAX_SEEN = 1000) and DOM cap (MAX_DOM = 50); duplicate text kept
+    - End-of-stream recap with ALL / YT / KICK tabs, channel names + stream date,
+      dual-line activity sparkline, revenue/event pills, and Top 10 chatters
+
+  Quick visual tweaks (search in <style> below):
+    - Chat font size:     .msg { font-size: 15px; }
+    - Author font size:   .author { font-size: 14px; }
+    - Glass opacity:      .panel { background: linear-gradient(... rgba(..., 0.56), ... 0.68)); }
+    - DOM scrollback cap: const MAX_DOM = 50;
+    - Dedupe history cap: const MAX_SEEN = 1000;
+-->
+<style>
+  /* ── Base & Glass Panel ── */
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    color: #eef2f6;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px;
+    overflow: hidden;
+  }
+
+  .panel {
+    width: 100%;
+    height: 100%;
+    padding: 10px 10px 8px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: linear-gradient(165deg, rgba(20, 26, 38, 0.56), rgba(10, 13, 20, 0.68));
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  /* ── Header & Connection Status Dots ── */
+  .hdr {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.75px;
+    padding: 1px 2px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 8px;
+    flex-shrink: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .hdr-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    color: #ff5b52;
+  }
+  .hdr.connecting .hdr-left,
+  .hdr.reconnecting .hdr-left { color: #fbbf24; }
+  .hdr.ended .hdr-left { color: #38bdf8; }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 99px;
+    background: #ff4e45;
+    box-shadow: 0 0 8px rgba(255, 78, 69, 0.75);
+    animation: pulse 1.6s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  .hdr.connecting .dot,
+  .hdr.reconnecting .dot {
+    background: #fbbf24;
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.75);
+    animation-duration: 0.9s;
+  }
+  .hdr.ended .dot {
+    border-radius: 2px;
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+    animation: none;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.42; transform: scale(0.84); }
+  }
+
+  /* Mini per-platform status dots shown when both YT and Kick are active */
+  .src-dots { display: inline-flex; align-items: center; gap: 5px; margin-left: 2px; }
+  .sdot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; opacity: 0.35; }
+  .sdot.yt.live { background: #ff4e45; opacity: 1; box-shadow: 0 0 6px rgba(255, 78, 69, 0.7); }
+  .sdot.kick.live { background: #53fc18; opacity: 1; box-shadow: 0 0 6px rgba(83, 252, 24, 0.7); }
+  .sdot.reconnecting, .sdot.connecting { background: #fbbf24; opacity: 0.9; }
+  .sdot.ended { background: #38bdf8; opacity: 0.8; }
+
+  #cnt {
+    color: #9aa6b8;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-hi { color: #e2e8f0; }
+  .stat-sep { opacity: 0.45; margin: 0 4px; }
+
+  .vid-lbl {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #f472b6, #a78bfa, #38bdf8);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .vid-val { font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; color: #2dd4bf; }
+  .vid-sep { opacity: 0.35; margin: 0 4px; color: #94a3b8; }
+  .vid-yt { color: #ff857e; font-weight: 700; font-size: 10px; }
+  .vid-kick { color: #7dff4c; font-weight: 700; font-size: 10px; }
+
+  /* ── Pinned Highlight Banner (Super Chats, Subs/Members, Alerts) ── */
+  #pinWrap { flex-shrink: 0; margin-bottom: 7px; display: none; }
+  #pinWrap.show { display: block; }
+  .pin-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    padding: 8px 10px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(245, 158, 11, 0.22);
+    backdrop-filter: blur(10px);
+    cursor: pointer;
+    animation: pinIn 0.24s ease-out;
+  }
+  .pin-card.paid {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(217, 119, 6, 0.18));
+    border-color: rgba(251, 191, 36, 0.55);
+  }
+  .pin-card.tier-high {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.30), rgba(245, 158, 11, 0.24));
+    border-color: rgba(251, 146, 60, 0.72);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.22);
+  }
+  .pin-card.newSponsor {
+    background: linear-gradient(135deg, rgba(34, 197, 94, 0.26), rgba(16, 185, 129, 0.18));
+    border-color: rgba(74, 222, 128, 0.55);
+  }
+  .pin-card.alert {
+    background: linear-gradient(135deg, rgba(45, 212, 191, 0.26), rgba(56, 189, 248, 0.18));
+    border-color: rgba(45, 212, 191, 0.55);
+  }
+  .pin-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+  .pin-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .pin-author {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pin-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.82);
+    font-variant-numeric: tabular-nums;
+  }
+  .pin-queue { background: rgba(0, 0, 0, 0.34); border-radius: 99px; padding: 1px 6px; }
+  .pin-body { font-size: 14px; line-height: 1.32; color: #f8fafc; word-break: break-word; }
+  .pin-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: rgba(255, 255, 255, 0.12); }
+  .pin-bar > i { display: block; height: 100%; width: 100%; transform-origin: left center; background: #fbbf24; }
+  .pin-card.newSponsor .pin-bar > i { background: #4ade80; }
+  .pin-card.alert .pin-bar > i { background: #2dd4bf; }
+  @keyframes pinIn {
+    from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* ── Scrollable Live Chat Feed ── */
+  .chat-shell { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #chat {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    /* Soft top fade so scrolling messages tuck cleanly under the header */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 16px, black 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, black 16px, black 100%);
+  }
+  #chat.recap-mode { -webkit-mask-image: none; mask-image: none; }
+  #chat::-webkit-scrollbar { display: none; }
+
+  .msg {
+    background: rgba(255, 255, 255, 0.048);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    padding: 6px 9px;
+    border-radius: 9px;
+    font-size: 15px;         /* Tweak for tablet reading distance */
+    line-height: 1.38;
+    word-break: break-word;
+    animation: fadeIn 0.16s ease-out;
+  }
+  .msg.paid { background: rgba(245, 158, 11, 0.17); border-color: rgba(251, 191, 36, 0.25); border-left: 3px solid #f59e0b; }
+  .msg.newSponsor { background: rgba(34, 197, 94, 0.16); border-color: rgba(74, 222, 128, 0.26); border-left: 3px solid #22c55e; }
+  .msg.alert { background: rgba(45, 212, 191, 0.15); border-color: rgba(45, 212, 191, 0.24); border-left: 3px solid #2dd4bf; }
+  .msg.mention { background: rgba(168, 85, 247, 0.17); border-color: rgba(192, 132, 252, 0.34); border-left: 3px solid #c084fc; }
+  .msg.question { background: rgba(56, 189, 248, 0.10); border-left: 3px solid #38bdf8; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .author { color: #9db0c9; font-weight: 700; font-size: 14px; margin-right: 6px; }
+  .author.owner { color: #ffd600; }
+  .author.mod { color: #38bdf8; }
+  .author.member, .author.newSponsor { color: #4ade80; }
+  .author.paid { color: #fbbf24; }
+  .author.alert { color: #2dd4bf; }
+
+  .msg-text { color: #eef2f6; font-weight: 450; }
+
+  .badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    margin-right: 5px;
+    vertical-align: 1px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+  }
+  .badge.paid { background: rgba(245, 158, 11, 0.38); color: #fef3c7; }
+  .badge.newSponsor { background: rgba(34, 197, 94, 0.34); color: #dcfce7; }
+  .badge.alert { background: rgba(45, 212, 191, 0.32); color: #ccfbf1; }
+  .badge.bot { background: rgba(129, 140, 248, 0.32); color: #e0e7ff; border: 1px solid rgba(165, 180, 252, 0.35); }
+  .badge.src-yt { background: rgba(255, 78, 69, 0.22); color: #ffb4ae; border: 1px solid rgba(255, 78, 69, 0.38); font-size: 9.5px; padding: 1px 4px; }
+  .badge.src-kick { background: rgba(83, 252, 24, 0.16); color: #9bff70; border: 1px solid rgba(83, 252, 24, 0.38); font-size: 9.5px; padding: 1px 4px; }
+
+  .emote { height: 1.2em; width: auto; vertical-align: -0.22em; margin: 0 1px; object-fit: contain; }
+  .sticker { display: inline-block; height: 46px; width: auto; vertical-align: middle; margin-left: 4px; border-radius: 6px; }
+  .empty { color: #7c899c; font-size: 13.5px; padding: 10px 4px; }
+
+  /* Floating "↓ N new" scroll-resume button when user scrolls up */
+  #jumpBtn {
+    display: none;
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.90);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #e0f2fe;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 12px;
+    border-radius: 99px;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(8px);
+    z-index: 5;
+    white-space: nowrap;
+  }
+  #jumpBtn.show { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* ── End-of-Stream Recap Screen ── */
+  .recap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    animation: fadeIn 0.28s ease-out;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .recap::-webkit-scrollbar { display: none; }
+
+  .hero {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(168, 85, 247, 0.16));
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 10px;
+    padding: 9px 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .hero-title { font-size: 12px; font-weight: 800; letter-spacing: 0.6px; color: #f1f5f9; }
+  .hero-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+  .hero-dur { font-size: 19px; font-weight: 800; color: #38bdf8; font-variant-numeric: tabular-nums; }
+
+  /* ALL / YT / KICK tab bar (only rendered when both platforms ended) */
+  .recap-tabs {
+    display: flex;
+    gap: 5px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 9px;
+    padding: 3px;
+  }
+  .rtab {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    padding: 5px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .rtab.active { background: rgba(255, 255, 255, 0.11); color: #f8fafc; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+  .rtab.active.yt { background: rgba(255, 78, 69, 0.22); color: #ffd0cd; }
+  .rtab.active.kick { background: rgba(83, 252, 24, 0.17); color: #b9ff99; }
+  .rtab-dot { width: 6px; height: 6px; border-radius: 99px; display: inline-block; }
+  .rtab-dot.yt { background: #ff5b52; }
+  .rtab-dot.kick { background: #53fc18; }
+
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .kpi {
+    background: rgba(255, 255, 255, 0.048);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 9px;
+    padding: 8px 9px;
+  }
+  .kpi-val { font-size: 19px; font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .kpi-lbl { font-size: 10.5px; color: #8a94a3; margin-top: 3px; }
+  .kpi-sub { font-size: 10px; color: #38bdf8; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi-split { font-size: 9.5px; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi-split .y { color: #ff857e; font-weight: 700; }
+  .kpi-split .k { color: #7dff4c; font-weight: 700; }
+
+  .spark-box { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 9px; padding: 7px 9px 5px; }
+  .spark-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 700; color: #94a3b8; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .spark-peak { color: #38bdf8; font-variant-numeric: tabular-nums; }
+  .spark-legend { display: inline-flex; align-items: center; gap: 8px; font-size: 9.5px; font-weight: 700; color: #cbd5e1; }
+  .spark-legend span { display: inline-flex; align-items: center; gap: 3px; }
+  .spark-svg { width: 100%; height: 42px; display: block; }
+
+  .pills { display: flex; gap: 5px; flex-wrap: wrap; }
+  .pill {
+    flex: 1;
+    min-width: 72px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    color: #fbbf24;
+    border-radius: 8px;
+    padding: 5px 7px;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+  }
+  .pill.mem { background: rgba(34, 197, 94, 0.14); border-color: rgba(74, 222, 128, 0.32); color: #4ade80; }
+  .pill.alt { background: rgba(45, 212, 191, 0.14); border-color: rgba(45, 212, 191, 0.32); color: #2dd4bf; }
+  .pill.rev { background: rgba(251, 191, 36, 0.20); border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
+
+  .top-box {
+    background: rgba(255, 255, 255, 0.042);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 9px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .top-hdr { font-size: 10.5px; font-weight: 700; color: #94a3b8; letter-spacing: 0.5px; }
+  .top-row { display: flex; flex-direction: column; gap: 2px; }
+  .top-line { display: flex; justify-content: space-between; font-size: 12.5px; }
+  .top-name { font-weight: 600; color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 78%; }
+  .top-cnt { color: #38bdf8; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 3px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #38bdf8, #818cf8); }
+  .bar > i.yt { background: linear-gradient(90deg, #ff5b52, #f472b6); }
+  .bar > i.kick { background: linear-gradient(90deg, #53fc18, #2dd4bf); }
+</style>
+
+<div class="panel">
+  <div id="hdr" class="hdr connecting">
+    <span class="hdr-left">
+      <span class="dot"></span>
+      <span id="hdrLbl">CONNECTING</span>
+      <span id="srcDots" class="src-dots"></span>
+    </span>
+    <span id="cnt"></span>
+  </div>
+  <div id="pinWrap"></div>
+  <div class="chat-shell">
+    <div id="chat"><div class="empty">Waiting for chat messages...</div></div>
+    <button id="jumpBtn" type="button"></button>
+  </div>
+</div>
+
+<script>
+  // ── DOM References & Limits ──
+  const hdrEl = document.getElementById('hdr');
+  const hdrLbl = document.getElementById('hdrLbl');
+  const srcDotsEl = document.getElementById('srcDots');
+  const cntEl = document.getElementById('cnt');
+  const pinWrap = document.getElementById('pinWrap');
+  const chatEl = document.getElementById('chat');
+  const jumpBtn = document.getElementById('jumpBtn');
+
+  const MAX_DOM = 50;          // Max visible chat messages kept in DOM for smooth scrolling
+  const MAX_SEEN = 1000;       // Bounded FIFO dedupe history (matches Python MAX_SEEN_IDS)
+  const NEAR_BOTTOM_PX = 48;   // Auto-scroll threshold
+
+  // ── Runtime State ──
+  const seen = new Set();
+  const seenOrder = [];
+  const pinQueue = [];
+
+  let activePin = null;
+  let pinTimer = null;
+  let pinRaf = null;
+  let currentStatus = 'connecting';
+  let clearedEmpty = false;
+  let unseenCount = 0;
+  let recapTab = 'all';        // 'all' | 'yt' | 'kick'
+
+  // Per-platform state so YT and Kick can start/stop/reconnect independently
+  const sources = {
+    yt:   { runId: null, status: null, stats: null, summary: null, summaryShownRunId: null },
+    kick: { runId: null, status: null, stats: null, summary: null, summaryShownRunId: null },
+  };
+  const bothActive = () => Boolean(sources.yt.runId && sources.kick.runId);
+
+  // ── Formatting & Safety Helpers ──
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  // Strip leading '@' handles for cleaner display on narrow layouts
+  const cleanAuthor = (name) => String(name || '').trim().replace(/^@+/, '');
+
+  const safeImgUrl = (url) => {
+    const s = String(url || '').trim();
+    return (s.startsWith('https://') || s.startsWith('http://')) ? s : '';
+  };
+
+  const fmtDur = (sec) => {
+    sec = Math.max(0, Number(sec) || 0);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if (h > 0) return `${h}h ${m}m`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  };
+
+  function markSeen(key) {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    seenOrder.push(key);
+    if (seenOrder.length > MAX_SEEN) {
+      seen.delete(seenOrder.shift());
+    }
+    return true;
+  }
+
+  // ── Scroll Pause / Resume ──
+  const isNearBottom = () => (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight) <= NEAR_BOTTOM_PX;
+
+  function updateJumpBtn() {
+    if (unseenCount > 0) {
+      jumpBtn.textContent = `↓ ${unseenCount} new`;
+      jumpBtn.classList.add('show');
+    } else {
+      jumpBtn.classList.remove('show');
+    }
+  }
+
+  chatEl.addEventListener('scroll', () => {
+    if (isNearBottom() && unseenCount > 0) {
+      unseenCount = 0;
+      updateJumpBtn();
+    }
+  });
+
+  jumpBtn.addEventListener('click', () => {
+    unseenCount = 0;
+    updateJumpBtn();
+    chatEl.scrollTo({ top: chatEl.scrollHeight, behavior: 'smooth' });
+  });
+
+  // Render message text + inline emoji/emote/sticker <img> elements safely
+  function renderPartsHtml(m) {
+    const parts = Array.isArray(m.parts) && m.parts.length ? m.parts : [m.text || ''];
+    return parts.map((p) => {
+      if (typeof p === 'string') return esc(p);
+      if (p && typeof p === 'object' && p.img) {
+        const src = safeImgUrl(p.img);
+        if (!src) return esc(p.alt || '');
+        const cls = p.sticker ? 'sticker' : 'emote';
+        const alt = esc(p.alt || '');
+        return `<img class="${cls}" src="${esc(src)}" alt="${alt}" title="${alt}" loading="lazy" decoding="async">`;
+      }
+      return '';
+    }).join('');
+  }
+
+  // ── Header Status & Combined Live Counters ──
+  function applyStatus(status) {
+    if (!status) return;
+    currentStatus = status;
+    hdrEl.classList.remove('connecting', 'reconnecting', 'ended');
+    if (status === 'connecting') {
+      hdrEl.classList.add('connecting');
+      hdrLbl.textContent = 'CONNECTING';
+    } else if (status === 'reconnecting') {
+      hdrEl.classList.add('reconnecting');
+      hdrLbl.textContent = 'RECONNECTING';
+    } else if (status === 'ended') {
+      hdrEl.classList.add('ended');
+      hdrLbl.textContent = 'STREAM ENDED';
+    } else {
+      hdrLbl.textContent = 'LIVE CHAT';
+    }
+  }
+
+  function updateHeader() {
+    const active = ['yt', 'kick'].filter(k => sources[k].runId !== null);
+    if (!active.length) return;
+
+    const statuses = active.map(k => sources[k].status || 'connecting');
+    let overall = 'connecting';
+    if (statuses.includes('live')) overall = 'live';
+    else if (statuses.includes('reconnecting')) overall = 'reconnecting';
+    else if (statuses.includes('connecting')) overall = 'connecting';
+    else if (statuses.every(s => s === 'ended')) overall = 'ended';
+
+    applyStatus(overall);
+
+    if (active.length > 1) {
+      srcDotsEl.innerHTML = active.map(k => {
+        const st = sources[k].status || 'connecting';
+        return `<span class="sdot ${k} ${esc(st)}" title="${k.toUpperCase()}: ${esc(st)}"></span>`;
+      }).join('');
+    } else {
+      srcDotsEl.innerHTML = '';
+    }
+
+    if (overall !== 'ended') {
+      let total = 0, rate = 0, hasStats = false;
+      for (const k of active) {
+        const st = sources[k].stats;
+        if (st && sources[k].status !== 'ended') {
+          total += Number(st.totalMessages || 0);
+          rate += Number(st.msgsPerMin || 0);
+          hasStats = true;
+        }
+      }
+      if (hasStats) {
+        cntEl.innerHTML = `<span class="stat-hi">${total.toLocaleString()}</span> msgs<span class="stat-sep">·</span><span class="stat-hi">${rate}</span>/m`;
+      }
+    }
+  }
+
+  // ── Pinned Highlight Queue (tap banner to dismiss / advance) ──
+  function clearPinTimers() {
+    if (pinTimer) { clearTimeout(pinTimer); pinTimer = null; }
+    if (pinRaf) { cancelAnimationFrame(pinRaf); pinRaf = null; }
+  }
+
+  function resetPins() {
+    clearPinTimers();
+    pinQueue.length = 0;
+    activePin = null;
+    pinWrap.classList.remove('show');
+    pinWrap.innerHTML = '';
+  }
+
+  function enqueuePin(m) {
+    const durSec = Number(m.pinSec || 0);
+    if (durSec <= 0) return;
+    pinQueue.push({ m, durMs: durSec * 1000 });
+    if (!activePin) showNextPin();
+    else updatePinQueueCount();
+  }
+
+  function updatePinQueueCount() {
+    const qEl = pinWrap.querySelector('.pin-queue');
+    if (pinQueue.length > 0) {
+      if (qEl) {
+        qEl.textContent = `+${pinQueue.length}`;
+      } else {
+        const right = pinWrap.querySelector('.pin-right');
+        if (right) {
+          const span = document.createElement('span');
+          span.className = 'pin-queue';
+          span.textContent = `+${pinQueue.length}`;
+          right.appendChild(span);
+        }
+      }
+    } else if (qEl) {
+      qEl.remove();
+    }
+  }
+
+  function showNextPin() {
+    clearPinTimers();
+    if (!pinQueue.length) {
+      activePin = null;
+      pinWrap.classList.remove('show');
+      pinWrap.innerHTML = '';
+      return;
+    }
+
+    activePin = pinQueue.shift();
+    const { m, durMs } = activePin;
+    const role = m.role || 'paid';
+    const cls = ['pin-card', (role === 'newSponsor' || role === 'alert') ? role : 'paid'];
+    if (Number(m.tier || 0) >= 4 && role === 'paid') cls.push('tier-high');
+
+    const badgeCls = role === 'newSponsor' ? 'newSponsor' : (role === 'alert' ? 'alert' : 'paid');
+    const srcTag = m.source === 'kick'
+      ? '<span class="badge src-kick">KICK</span>'
+      : (bothActive() ? '<span class="badge src-yt">YT</span>' : '');
+    const badgeHtml = m.badge ? `<span class="badge ${badgeCls}">${esc(m.badge)}</span>` : '';
+    const qHtml = pinQueue.length > 0 ? `<span class="pin-queue">+${pinQueue.length}</span>` : '';
+
+    pinWrap.innerHTML = `
+      <div class="${cls.join(' ')}" title="Tap to dismiss">
+        <div class="pin-top">
+          <div class="pin-meta">${srcTag}${badgeHtml}<span class="pin-author">${esc(cleanAuthor(m.author))}</span></div>
+          <div class="pin-right"><span class="pin-sec">${Math.ceil(durMs / 1000)}s</span>${qHtml}</div>
+        </div>
+        <div class="pin-body">${renderPartsHtml(m)}</div>
+        <div class="pin-bar"><i class="pin-fill"></i></div>
+      </div>`;
+    pinWrap.classList.add('show');
+
+    const card = pinWrap.querySelector('.pin-card');
+    const fill = pinWrap.querySelector('.pin-fill');
+    const secEl = pinWrap.querySelector('.pin-sec');
+    card.addEventListener('click', () => showNextPin());
+
+    const start = performance.now();
+    const tick = (now) => {
+      const elapsed = now - start;
+      const frac = Math.max(0, 1 - elapsed / durMs);
+      if (fill) fill.style.transform = `scaleX(${frac})`;
+      if (secEl) secEl.textContent = `${Math.max(0, Math.ceil((durMs - elapsed) / 1000))}s`;
+      if (elapsed < durMs) pinRaf = requestAnimationFrame(tick);
+    };
+    pinRaf = requestAnimationFrame(tick);
+    pinTimer = setTimeout(() => showNextPin(), durMs);
+  }
+
+  function resetCanvas() {
+    seen.clear();
+    seenOrder.length = 0;
+    clearedEmpty = false;
+    unseenCount = 0;
+    recapTab = 'all';
+    updateJumpBtn();
+    resetPins();
+    chatEl.classList.remove('recap-mode');
+    applyStatus('connecting');
+    cntEl.textContent = '';
+    chatEl.innerHTML = '<div class="empty">Waiting for chat messages...</div>';
+  }
+
+  // ── Recap Sparkline & Currency Merging ──
+  function resampleTimeline(arr, targetLen) {
+    const src = Array.isArray(arr) && arr.length ? arr.map(v => Number(v || 0)) : [0];
+    if (src.length === targetLen) return src;
+    if (src.length === 1) return Array(targetLen).fill(src[0]);
+    const out = [];
+    for (let i = 0; i < targetLen; i++) {
+      const pos = (i / (targetLen - 1)) * (src.length - 1);
+      const lo = Math.floor(pos);
+      const hi = Math.min(src.length - 1, Math.ceil(pos));
+      const frac = pos - lo;
+      out.push(src[lo] * (1 - frac) + src[hi] * frac);
+    }
+    return out;
+  }
+
+  function buildSparklineSvg(seriesList) {
+    const w = 240, h = 44, pad = 3;
+    const valid = seriesList.filter(s => Array.isArray(s.values) && s.values.length);
+    if (!valid.length) valid.push({ key: 'all', values: [0], color: '#38bdf8', color2: '#a78bfa' });
+    const targetLen = Math.max(2, ...valid.map(s => s.values.length));
+    const resampled = valid.map(s => ({ ...s, pts: resampleTimeline(s.values, targetLen) }));
+    const maxVal = Math.max(1, ...resampled.flatMap(s => s.pts));
+    const stepX = w / (targetLen - 1);
+
+    const defs = resampled.map((s) => `
+      <linearGradient id="spkFill-${s.key}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${s.color}" stop-opacity="${valid.length > 1 ? 0.24 : 0.36}"/>
+        <stop offset="100%" stop-color="${s.color}" stop-opacity="0.02"/>
+      </linearGradient>
+      <linearGradient id="spkLine-${s.key}" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="${s.color}"/>
+        <stop offset="100%" stop-color="${s.color2 || s.color}"/>
+      </linearGradient>`).join('');
+
+    const layers = resampled.map((s) => {
+      const linePts = s.pts.map((v, i) => {
+        const x = Number((i * stepX).toFixed(1));
+        const y = Number((h - pad - (v / maxVal) * (h - pad * 2)).toFixed(1));
+        return `${x},${y}`;
+      }).join(' ');
+      const areaPts = `0,${h} ${linePts} ${w},${h}`;
+      return `
+        <polygon points="${areaPts}" fill="url(#spkFill-${s.key})"/>
+        <polyline points="${linePts}" fill="none" stroke="url(#spkLine-${s.key})" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join('');
+
+    return `<svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><defs>${defs}</defs>${layers}</svg>`;
+  }
+
+  function mergeSuperTotals(ytSum, kickSum) {
+    const map = new Map();
+    for (const s of [ytSum, kickSum]) {
+      if (!s || !Array.isArray(s.superTotals)) continue;
+      for (const r of s.superTotals) {
+        const cur = String(r.currency || '').toUpperCase();
+        if (!cur) continue;
+        const prev = map.get(cur) || { currency: cur, amount: 0 };
+        prev.amount += Number(r.amount || 0);
+        map.set(cur, prev);
+      }
+    }
+    const syms = { INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', CAD: 'CA$', AUD: 'A$', KRW: '₩' };
+    return Array.from(map.values())
+      .filter(r => r.amount > 0)
+      .sort((a, b) => b.amount - a.amount)
+      .map(r => {
+        const sym = syms[r.currency] || `${r.currency} `;
+        const amt = Math.abs(r.amount - Math.round(r.amount)) < 0.01
+          ? Math.round(r.amount).toLocaleString()
+          : r.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return { currency: r.currency, amount: r.amount, formatted: `${sym}${amt}` };
+      });
+  }
+
+  // ── End-of-Stream Recap Renderer (ALL / YT / KICK tabs) ──
+  function buildRecapView() {
+    const yt = sources.yt.summary;
+    const kick = sources.kick.summary;
+    const hasBoth = Boolean(yt && kick);
+    if (!yt && !kick) return;
+
+    let mode = recapTab;
+    if (!hasBoth) mode = yt ? 'yt' : 'kick';
+    if (mode === 'yt' && !yt) mode = 'kick';
+    if (mode === 'kick' && !kick) mode = 'yt';
+    recapTab = mode;
+
+    // Header right shows channel names (replaces raw video unique ID)
+    const ytLabel = yt ? cleanAuthor(yt.channelName || yt.videoId || '') : '';
+    const kickLabel = kick ? cleanAuthor(kick.channelName || kick.videoId || '') : '';
+    if (mode === 'all' && hasBoth) {
+      cntEl.innerHTML = `<span class="vid-yt">YT</span> ${esc(ytLabel)}<span class="vid-sep">·</span><span class="vid-kick">KICK</span> ${esc(kickLabel)}`;
+    } else {
+      const label = mode === 'yt' ? ytLabel : kickLabel;
+      cntEl.innerHTML = label
+        ? `<span class="vid-lbl">${mode === 'kick' ? 'KICK : ' : 'YT : '}</span><span class="vid-val">${esc(label)}</span>`
+        : '';
+    }
+
+    const medals = ['🥇', '🥈', '🥉', '4.', '5.', '6.', '7.', '8.', '9.', '10.'];
+    const streamDate = (mode === 'all'
+      ? (yt?.streamDate || kick?.streamDate)
+      : (mode === 'yt' ? yt?.streamDate : kick?.streamDate)) || '';
+
+    let subtitle = streamDate || 'Session summary';
+    let durationSec = 0, totalMessages = 0, uniqueChatters = 0, peakPerMin = 0, avgPerMin = 0;
+    let peakSubHtml = '', msgSubHtml = '', chatSubHtml = '', avgSubHtml = '';
+    let paidCount = 0, memberCount = 0, alertCount = 0;
+    let superTotals = [], sparkSeries = [], sparkRight = '', top = [];
+
+    if (mode === 'all' && hasBoth) {
+      subtitle = streamDate ? `${streamDate} · YouTube + Kick` : 'Combined · YouTube + Kick';
+      durationSec = Math.max(Number(yt.durationSec || 0), Number(kick.durationSec || 0));
+      const yMsgs = Number(yt.totalMessages || 0), kMsgs = Number(kick.totalMessages || 0);
+      const yChat = Number(yt.uniqueChatters || 0), kChat = Number(kick.uniqueChatters || 0);
+      const yPeak = Number(yt.peakPerMin || 0), kPeak = Number(kick.peakPerMin || 0);
+      const yAvg = Number(yt.avgPerMin || 0), kAvg = Number(kick.avgPerMin || 0);
+
+      totalMessages = yMsgs + kMsgs;
+      uniqueChatters = yChat + kChat;
+      peakPerMin = Math.max(yPeak, kPeak);
+      avgPerMin = Number((totalMessages / Math.max(1, durationSec / 60)).toFixed(1));
+
+      msgSubHtml = `<div class="kpi-split"><span class="y">YT ${yMsgs.toLocaleString()}</span> · <span class="k">K ${kMsgs.toLocaleString()}</span></div>`;
+      chatSubHtml = `<div class="kpi-split"><span class="y">YT ${yChat.toLocaleString()}</span> · <span class="k">K ${kChat.toLocaleString()}</span></div>`;
+      peakSubHtml = `<div class="kpi-split"><span class="y">YT ${yPeak}</span> · <span class="k">K ${kPeak}</span></div>`;
+      avgSubHtml = `<div class="kpi-split"><span class="y">YT ${yAvg}</span> · <span class="k">K ${kAvg}</span></div>`;
+
+      paidCount = Number(yt.paidCount || 0) + Number(kick.paidCount || 0);
+      memberCount = Number(yt.memberCount || 0) + Number(kick.memberCount || 0);
+      alertCount = Number(yt.alertCount || 0) + Number(kick.alertCount || 0);
+      superTotals = mergeSuperTotals(yt, kick);
+
+      sparkSeries = [
+        { key: 'yt', values: yt.timeline || [0], color: '#ff5b52', color2: '#f472b6' },
+        { key: 'kick', values: kick.timeline || [0], color: '#53fc18', color2: '#2dd4bf' },
+      ];
+      sparkRight = `<span class="spark-legend"><span><i class="rtab-dot yt"></i>YT</span><span><i class="rtab-dot kick"></i>KICK</span></span>`;
+
+      top = [
+        ...(Array.isArray(yt.topChatters) ? yt.topChatters.map(c => ({ ...c, src: 'yt' })) : []),
+        ...(Array.isArray(kick.topChatters) ? kick.topChatters.map(c => ({ ...c, src: 'kick' })) : []),
+      ].sort((a, b) => Number(b.count || 0) - Number(a.count || 0)).slice(0, 10);
+    } else {
+      const s = mode === 'yt' ? yt : kick;
+      const platName = mode === 'kick' ? 'Kick' : 'YouTube';
+      subtitle = streamDate ? `${streamDate} · ${platName}` : `${platName} summary`;
+      durationSec = Number(s.durationSec || 0);
+      totalMessages = Number(s.totalMessages || 0);
+      uniqueChatters = Number(s.uniqueChatters || 0);
+      peakPerMin = Number(s.peakPerMin || 0);
+      avgPerMin = Number(s.avgPerMin || 0);
+      peakSubHtml = s.peakMinuteLabel ? `<div class="kpi-sub">${esc(s.peakMinuteLabel)}</div>` : '';
+      paidCount = Number(s.paidCount || 0);
+      memberCount = Number(s.memberCount || 0);
+      alertCount = Number(s.alertCount || 0);
+      superTotals = Array.isArray(s.superTotals) ? s.superTotals : [];
+      sparkSeries = mode === 'kick'
+        ? [{ key: 'kick', values: s.timeline || [0], color: '#53fc18', color2: '#2dd4bf' }]
+        : [{ key: 'yt', values: s.timeline || [0], color: '#ff5b52', color2: '#f472b6' }];
+      sparkRight = `<span class="spark-peak">${peakPerMin}/min peak</span>`;
+      top = Array.isArray(s.topChatters) ? s.topChatters.slice(0, 10).map(c => ({ ...c, src: mode })) : [];
+    }
+
+    const maxTop = top[0]?.count || 1;
+    const pills = [];
+    for (const r of superTotals) pills.push(`<div class="pill rev">💰 ${esc(r.formatted)}</div>`);
+    if (paidCount > 0) pills.push(`<div class="pill">💛 ${paidCount} Super</div>`);
+    if (memberCount > 0) pills.push(`<div class="pill mem">⭐ ${memberCount} Sub/Mem</div>`);
+    if (alertCount > 0) pills.push(`<div class="pill alt">🔔 ${alertCount} Alert</div>`);
+
+    const tabsHtml = hasBoth ? `
+      <div class="recap-tabs">
+        <button type="button" class="rtab${mode === 'all' ? ' active' : ''}" data-tab="all">ALL</button>
+        <button type="button" class="rtab yt${mode === 'yt' ? ' active' : ''}" data-tab="yt"><i class="rtab-dot yt"></i>YT</button>
+        <button type="button" class="rtab kick${mode === 'kick' ? ' active' : ''}" data-tab="kick"><i class="rtab-dot kick"></i>KICK</button>
+      </div>` : '';
+
+    chatEl.classList.add('recap-mode');
+    chatEl.innerHTML = `
+      <div class="recap">
+        <div class="hero">
+          <div>
+            <div class="hero-title">STREAM RECAP</div>
+            <div class="hero-sub">${esc(subtitle)}</div>
+          </div>
+          <div class="hero-dur">${fmtDur(durationSec)}</div>
+        </div>
+        ${tabsHtml}
+        <div class="kpis">
+          <div class="kpi"><div class="kpi-val">${totalMessages.toLocaleString()}</div><div class="kpi-lbl">Messages</div>${msgSubHtml}</div>
+          <div class="kpi"><div class="kpi-val">${uniqueChatters.toLocaleString()}</div><div class="kpi-lbl">Chatters</div>${chatSubHtml}</div>
+          <div class="kpi"><div class="kpi-val">${peakPerMin}</div><div class="kpi-lbl">Peak / min</div>${peakSubHtml}</div>
+          <div class="kpi"><div class="kpi-val">${avgPerMin}</div><div class="kpi-lbl">Avg / min</div>${avgSubHtml}</div>
+        </div>
+        <div class="spark-box">
+          <div class="spark-hdr"><span>CHAT ACTIVITY</span>${sparkRight}</div>
+          ${buildSparklineSvg(sparkSeries)}
+        </div>
+        ${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
+        <div class="top-box">
+          <div class="top-hdr">TOP CHATTERS</div>
+          ${top.length ? top.map((c, i) => {
+            const srcBadge = hasBoth
+              ? (c.src === 'kick' ? '<span class="badge src-kick">KICK</span>' : '<span class="badge src-yt">YT</span>')
+              : '';
+            const barCls = c.src === 'kick' ? 'kick' : 'yt';
+            return `
+              <div class="top-row">
+                <div class="top-line">
+                  <span class="top-name">${medals[i] || '•'} ${srcBadge}${esc(cleanAuthor(c.name))}</span>
+                  <span class="top-cnt">${c.count}</span>
+                </div>
+                <div class="bar"><i class="${barCls}" style="width:${Math.max(8, Math.round((c.count / maxTop) * 100))}%"></i></div>
+              </div>`;
+          }).join('') : '<div class="empty">No messages recorded</div>'}
+        </div>
+      </div>`;
+
+    if (hasBoth) {
+      chatEl.querySelectorAll('.rtab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          recapTab = btn.getAttribute('data-tab') || 'all';
+          buildRecapView();
+        });
+      });
+    }
+  }
+
+  function renderSummary(s, runId, sourceKey) {
+    const st = sources[sourceKey];
+    if (st.summaryShownRunId === (runId || 'done')) return;
+    st.summaryShownRunId = runId || 'done';
+    st.summary = s;
+    st.status = 'ended';
+
+    // Wait to display recap if the other platform is still live
+    const otherKey = sourceKey === 'yt' ? 'kick' : 'yt';
+    if (sources[otherKey].runId && sources[otherKey].status !== 'ended') {
+      updateHeader();
+      return;
+    }
+
+    seen.clear();
+    seenOrder.length = 0;
+    clearedEmpty = false;
+    unseenCount = 0;
+    updateJumpBtn();
+    resetPins();
+    updateHeader();
+    buildRecapView();
+  }
+
+  // ── Incoming Push Payload Processor ──
+  function processPayload(sourceKey, raw) {
+    if (!raw) return;
+
+    let parsed;
+    try {
+      parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+      parsed = [{ id: String(raw), author: 'Chat', text: String(raw) }];
+    }
+
+    const st = sources[sourceKey];
+    const runId = !Array.isArray(parsed) && parsed?.runId ? parsed.runId : null;
+    if (runId && runId !== st.runId) {
+      const otherKey = sourceKey === 'yt' ? 'kick' : 'yt';
+      const otherAlive = sources[otherKey].runId && sources[otherKey].status !== 'ended';
+      st.runId = runId;
+      st.summary = null;
+      st.summaryShownRunId = null;
+      st.stats = null;
+      st.status = 'connecting';
+      if (!otherAlive || chatEl.classList.contains('recap-mode')) {
+        resetCanvas();
+      }
+    }
+
+    if (!Array.isArray(parsed) && parsed?.summary) {
+      renderSummary(parsed.summary, runId, sourceKey);
+      return;
+    }
+
+    if (!Array.isArray(parsed)) {
+      if (parsed?.status) st.status = parsed.status;
+      if (parsed?.stats) st.stats = parsed.stats;
+      updateHeader();
+    }
+
+    const items = Array.isArray(parsed) ? parsed : (parsed?.items || []);
+    if (!Array.isArray(items) || !items.length) return;
+
+    const stickToBottom = isNearBottom();
+    let addedCount = 0;
+
+    for (const m of items) {
+      const src = m.source || sourceKey;
+      const key = m.id || `${src}:${m.ts || ''}:${m.author}:${m.text}`;
+      if (!markSeen(key)) continue;
+
+      if (!clearedEmpty) {
+        chatEl.innerHTML = '';
+        clearedEmpty = true;
+      }
+
+      const role = m.role || '';
+      const msgClasses = ['msg'];
+      if (role === 'paid' || role === 'newSponsor' || role === 'alert') msgClasses.push(role);
+      else if (m.mention) msgClasses.push('mention');
+      else if (m.question) msgClasses.push('question');
+
+      const badges = [];
+      if (bothActive() || src === 'kick') {
+        badges.push(src === 'kick'
+          ? '<span class="badge src-kick">KICK</span>'
+          : '<span class="badge src-yt">YT</span>');
+      }
+      if (m.bot) badges.push('<span class="badge bot">BOT</span>');
+      if (m.badge) {
+        const bCls = role === 'newSponsor' ? 'newSponsor' : (role === 'alert' ? 'alert' : (role === 'paid' ? 'paid' : ''));
+        badges.push(`<span class="badge${bCls ? ' ' + bCls : ''}">${esc(m.badge)}</span>`);
+      }
+
+      const authorCls = role ? `author ${esc(role)}` : 'author';
+      const div = document.createElement('div');
+      div.className = msgClasses.join(' ');
+      div.innerHTML = `${badges.join('')}<span class="${authorCls}">${esc(cleanAuthor(m.author))}</span><span class="msg-text">${renderPartsHtml(m)}</span>`;
+      chatEl.appendChild(div);
+      addedCount++;
+
+      if (Number(m.pinSec || 0) > 0) enqueuePin({ ...m, source: src });
+    }
+
+    while (chatEl.children.length > MAX_DOM) {
+      chatEl.removeChild(chatEl.firstChild);
+    }
+
+    if (addedCount > 0) {
+      if (stickToBottom) {
+        unseenCount = 0;
+        updateJumpBtn();
+        chatEl.scrollTo({ top: chatEl.scrollHeight, behavior: 'smooth' });
+      } else {
+        unseenCount += addedCount;
+        updateJumpBtn();
+      }
+    }
+  }
+
+  // Phonebox push entrypoint — handles both YT and Kick independently
+  function render(push) {
+    const ytRaw = push?.ytchat?.data?.value ?? push?.ytchat?.value ?? push?.ytchat;
+    const kickRaw = push?.kickchat?.data?.value ?? push?.kickchat?.value ?? push?.kickchat;
+    if (ytRaw) processPayload('yt', ytRaw);
+    if (kickRaw) processPayload('kick', kickRaw);
+  }
+
+  if (window.phonebox) {
+    window.phonebox.on('push', render);
+  }
+</script>
