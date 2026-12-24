@@ -243,7 +243,7 @@ Kick migrated live chat away from Pusher to **Centrifugo** (`wss://realtime.*.pl
 | `www.youtube.com` | Public channel `/live` handle or video ID for broadcast discovery and `isLiveNow` checks (startup + every `10s`), plus `pytchat` live chat polling | `--no-yt` or `ENABLE_YT = False` |
 | `kick.com`, `web.kick.com` | Public Kick channel slug to look up channel/chatroom IDs and live status (startup + every `20s`, or `15s` during reconnect grace), and a generated random UUID (`client_id`) to request a Centrifugo WebSocket URL and guest JWT (~every `43 min` refresh) | `--no-kick` or `ENABLE_KICK = False` |
 | `realtime.*.platform.kick.com` | Persistent WebSocket subscribing to `chatrooms.<id>.v2` for live Kick chat events | `--no-kick` or `ENABLE_KICK = False` |
-| `sockets.streamlabs.com` | Persistent Socket.IO WebSocket using your `STREAMLABS_SOCKET_TOKEN` *(opt-in only; disabled by default)* | Leave `STREAMLABS_SOCKET_TOKEN` blank |
+| `sockets.streamlabs.com` | Persistent Socket.IO WebSocket that sends your `STREAMLABS_SOCKET_TOKEN` in the connection URL *(opt-in only; disabled by default)* | Leave `STREAMLABS_SOCKET_TOKEN` blank |
 | YouTube / Google & Kick image CDNs *(from the paired phone)* | Public inline emoji, Super Sticker, and Kick emote image URLs embedded inside live chat messages (loaded by the WebView when displayed — e.g. `yt3.ggpht.com`, `lh3.googleusercontent.com`, `files.kick.com`) | Remove `<img>` rendering in `renderPartsHtml()` inside `stream_chat_widget.html` |
 
 ---
