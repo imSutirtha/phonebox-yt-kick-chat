@@ -22,6 +22,7 @@ Merge **YouTube Live Chat**, **Kick Live Chat**, and optional **Streamlabs alert
   <a href="#quick-start">Quick Start</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#how-it-works">How It Works</a> ·
+  <a href="#compatibility-data--privacy">Privacy</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
@@ -225,6 +226,25 @@ By design, if neither YouTube nor Kick is currently live, the script exits clean
 Kick migrated live chat away from Pusher to **Centrifugo** (`wss://realtime.*.platform.kick.com/connection/websocket`) in October 2026. This bridge negotiates the Centrifugo endpoint and guest JWT automatically via `web.kick.com/api/v1/realtime/*` and refreshes the session token before its ~45-minute TTL expires.
 
 </details>
+
+---
+
+## Compatibility, Data & Privacy
+
+- **Tested with:** PhoneBox Agent **`0.13.0`** on **Windows** (paired Android panel over Wi-Fi).
+- **PhoneBox API access:** Only sends `POST` requests to `http://127.0.0.1:8765/api/push/ytchat` and `/api/push/kickchat` (or your custom `PHONEBOX_URL`). Does **not** read or modify `/api/settings` or `/api/state`.
+- **What it reads:** Public YouTube Live Chat messages and watch-page live metadata (`ownerChannelName`, `isLiveNow`), public Kick channel/chatroom metadata and live chat events, and (opt-in only) Streamlabs Socket.IO alert events when `STREAMLABS_SOCKET_TOKEN` is set.
+- **What it stores:** Only ended-stream summary records (message counts, unique chatters, peak/avg per minute, activity timeline, Top 10 chatters, channel name, video ID, and date) as JSONL files in `./logs/` (`CHAT_LOGS_DIR`). No credentials or full chat transcripts are written to disk.
+
+### Outbound Network Connections
+
+| Host | What Is Sent & Frequency | How to Turn Off |
+| :--- | :--- | :--- |
+| `www.youtube.com` | Public channel `/live` handle or video ID for broadcast discovery and `isLiveNow` checks (startup + every `10s`), plus `pytchat` live chat polling | `--no-yt` or `ENABLE_YT = False` |
+| `kick.com`, `web.kick.com` | Public Kick channel slug to look up channel/chatroom IDs and live status (startup + every `20s`, or `15s` during reconnect grace), and a generated random UUID (`client_id`) to request a Centrifugo WebSocket URL and guest JWT (~every `43 min` refresh) | `--no-kick` or `ENABLE_KICK = False` |
+| `realtime.*.platform.kick.com` | Persistent WebSocket subscribing to `chatrooms.<id>.v2` for live Kick chat events | `--no-kick` or `ENABLE_KICK = False` |
+| `sockets.streamlabs.com` | Persistent Socket.IO WebSocket using your `STREAMLABS_SOCKET_TOKEN` *(opt-in only; disabled by default)* | Leave `STREAMLABS_SOCKET_TOKEN` blank |
+| YouTube / Google & Kick image CDNs *(from the paired phone)* | Public inline emoji, Super Sticker, and Kick emote image URLs embedded inside live chat messages (loaded by the WebView when displayed — e.g. `yt3.ggpht.com`, `lh3.googleusercontent.com`, `files.kick.com`) | Remove `<img>` rendering in `renderPartsHtml()` inside `stream_chat_widget.html` |
 
 ---
 
